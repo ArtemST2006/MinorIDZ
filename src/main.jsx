@@ -13,14 +13,22 @@ import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import HikingRoundedIcon from '@mui/icons-material/HikingRounded';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
+import LoginRoundedIcon from '@mui/icons-material/LoginRounded';
 import LocalFloristRoundedIcon from '@mui/icons-material/LocalFloristRounded';
+import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
 import NightsStayRoundedIcon from '@mui/icons-material/NightsStayRounded';
 import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded';
 import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
 import WaterDropOutlinedIcon from '@mui/icons-material/WaterDropOutlined';
 import './styles.css';
 
-const STORAGE_KEY = 'tropa-trips-v1';
+const LEGACY_TRIPS_KEY = 'tropa-trips-v1';
+const LEGACY_ACTIVE_KEY = 'tropa-active-trip-v1';
+const LEGACY_OWNER_KEY = 'tropa-legacy-owner-v1';
+const SESSION_KEY = 'tropa-session-v1';
+const tripsKey = (userId) => `tropa-trips-v2:${encodeURIComponent(userId)}`;
+const activeKey = (userId) => `tropa-active-trip-v2:${encodeURIComponent(userId)}`;
+const normalizeUserId = (name) => name.trim().toLocaleLowerCase('ru-RU');
 
 const categories = [
   { name: 'Одежда', icon: <HikingRoundedIcon fontSize="small" /> },
@@ -67,9 +75,9 @@ const theme = createTheme({
   },
 });
 
-function readTrips() {
+function readTrips(key) {
   try {
-    const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    const value = JSON.parse(localStorage.getItem(key) || '[]');
     return Array.isArray(value) ? value.filter((trip) => trip && Array.isArray(trip.items)).map((trip) => {
       // Походы старой версии «С ночёвкой» становятся двухдневными без потери отметок.
       const kind = trip.kind === 'overnight' ? 'multi' : trip.kind;
@@ -79,6 +87,31 @@ function readTrips() {
   } catch {
     return [];
   }
+}
+
+function readSession() {
+  try {
+    const session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+    return session && typeof session.id === 'string' && typeof session.name === 'string' && session.id === normalizeUserId(session.name) ? session : null;
+  } catch {
+    return null;
+  }
+}
+
+function readUserTrips(userId) {
+  const key = tripsKey(userId);
+  // Старые походы передаются первому вошедшему пользователю один раз.
+  if (!localStorage.getItem(LEGACY_OWNER_KEY) && localStorage.getItem(LEGACY_TRIPS_KEY) !== null) {
+    localStorage.setItem(LEGACY_OWNER_KEY, userId);
+    if (localStorage.getItem(key) === null) {
+      const legacyTrips = readTrips(LEGACY_TRIPS_KEY);
+      localStorage.setItem(key, JSON.stringify(legacyTrips));
+      const legacyActive = localStorage.getItem(LEGACY_ACTIVE_KEY);
+      if (legacyActive) localStorage.setItem(activeKey(userId), legacyActive);
+      return legacyTrips;
+    }
+  }
+  return readTrips(key);
 }
 
 function formatDate(value) {
@@ -92,19 +125,80 @@ function formatDuration(trip) {
 }
 
 function App() {
-  const [trips, setTrips] = useState(readTrips);
-  const [activeId, setActiveId] = useState(() => localStorage.getItem('tropa-active-trip-v1'));
+  const [user, setUser] = useState(readSession);
+  const [trips, setTrips] = useState(() => {
+    const session = readSession();
+    return session ? readUserTrips(session.id) : [];
+  });
+  const [activeId, setActiveId] = useState(() => {
+    const session = readSession();
+    return session ? localStorage.getItem(activeKey(session.id)) : null;
+  });
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authDraft, setAuthDraft] = useState({ name: '', password: '' });
+  const [pendingCreate, setPendingCreate] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [draft, setDraft] = useState({ name: '', date: '', kind: 'day', days: 2 });
   const [customItem, setCustomItem] = useState('');
 
-  useEffect(() => { localStorage.setItem(STORAGE_KEY, JSON.stringify(trips)); }, [trips]);
   useEffect(() => {
-    if (activeId) localStorage.setItem('tropa-active-trip-v1', activeId);
-    else localStorage.removeItem('tropa-active-trip-v1');
-  }, [activeId]);
+    if (user) localStorage.setItem(tripsKey(user.id), JSON.stringify(trips));
+  }, [trips, user]);
+  useEffect(() => {
+    if (!user) return;
+    if (activeId) localStorage.setItem(activeKey(user.id), activeId);
+    else localStorage.removeItem(activeKey(user.id));
+  }, [activeId, user]);
 
-  const activeTrip = trips.find((trip) => trip.id === activeId) || trips[0] || null;
+  function startCreate() {
+    if (user) setDialogOpen(true);
+    else {
+      setPendingCreate(true);
+      setAuthOpen(true);
+    }
+  }
+
+  function closeAuth() {
+    setAuthOpen(false);
+    setPendingCreate(false);
+    setAuthDraft({ name: '', password: '' });
+  }
+
+  function signIn(event) {
+    event.preventDefault();
+    const name = authDraft.name.trim();
+    if (!name || !authDraft.password) return;
+    const session = { id: normalizeUserId(name), name };
+    const nextTrips = readUserTrips(session.id);
+    setTrips(nextTrips);
+    setActiveId(localStorage.getItem(activeKey(session.id)));
+    setUser(session);
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    setAuthDraft({ name: '', password: '' });
+    setAuthOpen(false);
+    if (pendingCreate) setDialogOpen(true);
+    setPendingCreate(false);
+  }
+
+  function signOut() {
+    localStorage.removeItem(SESSION_KEY);
+    setUser(null);
+    setTrips([]);
+    setActiveId(null);
+    setDialogOpen(false);
+    setCustomItem('');
+  }
+
+  function importLegacyTrips() {
+    if (!user || trips.length) return;
+    const legacyTrips = readTrips(LEGACY_TRIPS_KEY);
+    if (!legacyTrips.length) return;
+    setTrips(legacyTrips);
+    setActiveId(localStorage.getItem(LEGACY_ACTIVE_KEY) || legacyTrips[0].id);
+  }
+
+  const activeTrip = user ? trips.find((trip) => trip.id === activeId) || trips[0] || null : null;
+  const canImportLegacy = !!user && trips.length === 0 && readTrips(LEGACY_TRIPS_KEY).length > 0;
   const packed = activeTrip?.items.filter((item) => item.packed).length || 0;
   const total = activeTrip?.items.length || 0;
   const remaining = total - packed;
@@ -158,7 +252,9 @@ function App() {
         <div className="container nav-inner">
           <a className="brand" href="#top" aria-label="Тропа — на главную"><span className="brand-mark"><LocalFloristRoundedIcon /></span><span>ТРОПА<span className="brand-dot">.</span></span></a>
           <nav className="top-nav" aria-label="Основная навигация"><a href="#workspace">Мои походы</a><a href="#how-it-works">Как это работает</a></nav>
-          <Button variant="outlined" className="nav-create" startIcon={<AddRoundedIcon />} onClick={() => setDialogOpen(true)}>Новый поход</Button>
+          <div className="nav-account">
+            {user ? <><span className="account-name" title={user.name}>{user.name}</span><Tooltip title="Выйти"><IconButton className="logout-button" aria-label="Выйти" onClick={signOut}><LogoutRoundedIcon /></IconButton></Tooltip></> : <Button variant="outlined" className="nav-create" startIcon={<LoginRoundedIcon />} onClick={() => setAuthOpen(true)}>Войти</Button>}
+          </div>
         </div>
       </header>
 
@@ -170,8 +266,8 @@ function App() {
               <div className="eyebrow"><span className="eyebrow-line" /> ПОХОД НАЧИНАЕТСЯ ЗДЕСЬ</div>
               <h1>В поход —<br /><em>без забытых вещей.</em></h1>
               <p>Соберите рюкзак по простому чеклисту и оставьте переживания дома. Всё важное — перед глазами.</p>
-              <Button className="hero-button" variant="contained" color="secondary" endIcon={<ArrowForwardRoundedIcon />} onClick={() => setDialogOpen(true)}>{trips.length ? 'Создать ещё поход' : 'Собрать первый поход'}</Button>
-              <div className="hero-note"><CheckRoundedIcon fontSize="small" /> Бесплатно и без регистрации</div>
+              <Button className="hero-button" variant="contained" color="secondary" endIcon={<ArrowForwardRoundedIcon />} onClick={startCreate}>{trips.length ? 'Создать ещё поход' : 'Собрать первый поход'}</Button>
+              <div className="hero-note"><CheckRoundedIcon fontSize="small" /> Демо-вход без сервера</div>
             </div>
             <div className="hero-preview" aria-hidden="true">
               <div className="preview-top"><span className="preview-emoji">🥾</span><span className="preview-title">Всё под контролем</span><span className="preview-sparkle">✦</span></div>
@@ -188,13 +284,14 @@ function App() {
         </section>
 
         <section id="workspace" className="workspace container">
-          <div className="section-heading"><div><div className="section-kicker">ВАШ ПЛАН</div><h2>Мои походы</h2><p>Одна вещь за другой — и вы готовы к приключению.</p></div><Button variant="contained" color="primary" startIcon={<AddRoundedIcon />} onClick={() => setDialogOpen(true)}>Новый поход</Button></div>
+          <div className="section-heading"><div><div className="section-kicker">ВАШ ПЛАН</div><h2>Мои походы</h2><p>Одна вещь за другой — и вы готовы к приключению.</p></div>{user && <Button variant="contained" color="primary" startIcon={<AddRoundedIcon />} onClick={startCreate}>Новый поход</Button>}</div>
 
           {!activeTrip ? <div className="empty-card">
-            <div className="empty-icon"><BackpackRoundedIcon /></div>
-            <h3>Первый маршрут начинается с рюкзака</h3>
-            <p>Создайте поход — мы предложим базовый список вещей. Вы сможете дополнить его и отметить уже собранное.</p>
-            <Button variant="contained" color="secondary" endIcon={<ArrowForwardRoundedIcon />} onClick={() => setDialogOpen(true)}>Создать поход</Button>
+            <div className="empty-icon">{user ? <BackpackRoundedIcon /> : <LoginRoundedIcon />}</div>
+            <h3>{user ? 'Первый маршрут начинается с рюкзака' : 'Войдите, чтобы собрать рюкзак'}</h3>
+            <p>{user ? 'Создайте поход — мы предложим базовый список вещей. Вы сможете дополнить его и отметить уже собранное.' : 'Демонстрационный вход сохранит ваши походы в этом браузере под выбранным именем.'}</p>
+            <Button variant="contained" color="secondary" endIcon={<ArrowForwardRoundedIcon />} onClick={user ? startCreate : () => setAuthOpen(true)}>{user ? 'Создать поход' : 'Войти'}</Button>
+            {canImportLegacy && <div className="legacy-import"><Button onClick={importLegacyTrips}>Импортировать прежние походы</Button></div>}
           </div> : <div className="workspace-grid">
             <aside className="trip-sidebar">
               <div className="sidebar-label">ПОХОДЫ <span>{trips.length}</span></div>
@@ -231,7 +328,30 @@ function App() {
       <footer><div className="container footer-inner"><span>ТРОПА<span className="brand-dot">.</span></span><span>Собирайтесь спокойно. Идите навстречу новому.</span></div></footer>
     </div>
 
-    <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} fullWidth maxWidth="sm" aria-labelledby="create-title">
+    <Dialog open={authOpen && !user} onClose={closeAuth} fullWidth maxWidth="xs" aria-labelledby="auth-title">
+      <form onSubmit={signIn}>
+        <DialogTitle id="auth-title" className="dialog-title">
+          <span className="dialog-icon"><LoginRoundedIcon /></span>
+          Демо-вход
+          <span className="dialog-subtitle">Введите имя, чтобы открыть свои списки.</span>
+        </DialogTitle>
+        <DialogContent className="dialog-content">
+          <TextField fullWidth autoFocus label="Имя пользователя" value={authDraft.name}
+            onChange={(event) => setAuthDraft((current) => ({ ...current, name: event.target.value }))}
+            inputProps={{ maxLength: 80, autoComplete: 'username' }} />
+          <TextField fullWidth label="Пароль" type="password" value={authDraft.password}
+            onChange={(event) => setAuthDraft((current) => ({ ...current, password: event.target.value }))}
+            inputProps={{ autoComplete: 'off' }} />
+          <div className="dialog-hint">Это учебный прототип: пароль может быть любым, не проверяется и не сохраняется. Человек с тем же именем на этом устройстве увидит те же походы.</div>
+        </DialogContent>
+        <DialogActions className="dialog-actions">
+          <Button onClick={closeAuth}>Отмена</Button>
+          <Button type="submit" variant="contained" color="secondary" disabled={!authDraft.name.trim() || !authDraft.password} endIcon={<ArrowForwardRoundedIcon />}>Войти</Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+
+    <Dialog open={dialogOpen && !!user} onClose={() => setDialogOpen(false)} fullWidth maxWidth="sm" aria-labelledby="create-title">
       <form onSubmit={createTrip}>
         <DialogTitle id="create-title" className="dialog-title">
           <span className="dialog-icon"><Inventory2OutlinedIcon /></span>
