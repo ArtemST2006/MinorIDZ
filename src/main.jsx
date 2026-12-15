@@ -5,21 +5,23 @@ import {
   DialogTitle, FormControl, IconButton, InputLabel, LinearProgress, MenuItem,
   Select, TextField, ThemeProvider, Tooltip, createTheme,
 } from '@mui/material';
-import AddRoundedIcon from '@mui/icons-material/AddRounded';
-import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
-import BackpackRoundedIcon from '@mui/icons-material/BackpackRounded';
-import CalendarTodayRoundedIcon from '@mui/icons-material/CalendarTodayRounded';
-import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
-import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
-import HikingRoundedIcon from '@mui/icons-material/HikingRounded';
-import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
-import LoginRoundedIcon from '@mui/icons-material/LoginRounded';
-import LocalFloristRoundedIcon from '@mui/icons-material/LocalFloristRounded';
-import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
-import NightsStayRoundedIcon from '@mui/icons-material/NightsStayRounded';
-import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded';
-import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
-import WaterDropOutlinedIcon from '@mui/icons-material/WaterDropOutlined';
+import {
+  AddRounded as AddRoundedIcon,
+  ArrowForwardRounded as ArrowForwardRoundedIcon,
+  BackpackRounded as BackpackRoundedIcon,
+  CalendarTodayRounded as CalendarTodayRoundedIcon,
+  CheckRounded as CheckRoundedIcon,
+  DeleteOutlineRounded as DeleteOutlineRoundedIcon,
+  HikingRounded as HikingRoundedIcon,
+  Inventory2Outlined as Inventory2OutlinedIcon,
+  LocalFloristRounded as LocalFloristRoundedIcon,
+  LoginRounded as LoginRoundedIcon,
+  LogoutRounded as LogoutRoundedIcon,
+  NightsStayRounded as NightsStayRoundedIcon,
+  RestartAltRounded as RestartAltRoundedIcon,
+  ShieldOutlined as ShieldOutlinedIcon,
+  WaterDropOutlined as WaterDropOutlinedIcon,
+} from '@mui/icons-material';
 import './styles.css';
 
 const LEGACY_TRIPS_KEY = 'tropa-trips-v1';
