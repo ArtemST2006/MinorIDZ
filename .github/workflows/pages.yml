@@ -28,7 +28,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
-      - run: npx --no-install playwright-core install --with-deps chromium
+      - run: npx --no-install playwright-core install --with-deps --only-shell chromium
       - run: npm test
       - uses: actions/upload-pages-artifact@v4
         if: github.ref == 'refs/heads/main'
@@ -70,6 +70,8 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: npx --no-install playwright-core install --with-deps chromium
+      - run: npx --no-install playwright-core install --with-deps --only-shell chromium
+      - name: Проверить публичный доступ к репозиторию
+        run: curl --fail --silent --show-error --output /dev/null "https://github.com/$GITHUB_REPOSITORY"
       - run: test -n "$SMOKE_URL"
       - run: npm run test:smoke
