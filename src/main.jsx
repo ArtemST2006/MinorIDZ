@@ -28,7 +28,7 @@ const LEGACY_OWNER_KEY = 'tropa-legacy-owner-v1';
 const SESSION_KEY = 'tropa-session-v1';
 const tripsKey = (userId) => `tropa-trips-v2:${encodeURIComponent(userId)}`;
 const activeKey = (userId) => `tropa-active-trip-v2:${encodeURIComponent(userId)}`;
-const normalizeUserId = (name) => name.trim().toLocaleLowerCase('ru-RU');
+const normalizeUserId = (name) => name.toWellFormed().trim().toLocaleLowerCase('ru-RU');
 
 const categories = [
   { name: 'Одежда', icon: <HikingRoundedIcon fontSize="small" /> },
@@ -78,11 +78,17 @@ const theme = createTheme({
 function readTrips(key) {
   try {
     const value = JSON.parse(localStorage.getItem(key) || '[]');
-    return Array.isArray(value) ? value.filter((trip) => trip && Array.isArray(trip.items)).map((trip) => {
+    return Array.isArray(value) ? value.filter((trip) =>
+      typeof trip?.id === 'string' && typeof trip.name === 'string' && Array.isArray(trip.items)
+    ).map((trip) => {
       // Походы старой версии «С ночёвкой» становятся двухдневными без потери отметок.
       const kind = trip.kind === 'overnight' ? 'multi' : trip.kind;
       const days = kind === 'multi' ? Math.max(2, Math.min(30, Math.floor(Number(trip.days) || 2))) : 1;
-      return { ...trip, kind, days };
+      const items = trip.items.filter((item) =>
+        typeof item?.id === 'string' && typeof item.label === 'string' &&
+        categories.some((category) => category.name === item.category) && typeof item.packed === 'boolean'
+      );
+      return { ...trip, kind, days, items };
     }) : [];
   } catch {
     return [];
@@ -92,7 +98,9 @@ function readTrips(key) {
 function readSession() {
   try {
     const session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-    return session && typeof session.id === 'string' && typeof session.name === 'string' && session.id === normalizeUserId(session.name) ? session : null;
+    return session?.id && typeof session.name === 'string' && session.id === normalizeUserId(session.name)
+      ? { id: session.id, name: session.name }
+      : null;
   } catch {
     return null;
   }
@@ -102,14 +110,15 @@ function readUserTrips(userId) {
   const key = tripsKey(userId);
   // Старые походы передаются первому вошедшему пользователю один раз.
   if (!localStorage.getItem(LEGACY_OWNER_KEY) && localStorage.getItem(LEGACY_TRIPS_KEY) !== null) {
-    localStorage.setItem(LEGACY_OWNER_KEY, userId);
     if (localStorage.getItem(key) === null) {
       const legacyTrips = readTrips(LEGACY_TRIPS_KEY);
       localStorage.setItem(key, JSON.stringify(legacyTrips));
       const legacyActive = localStorage.getItem(LEGACY_ACTIVE_KEY);
       if (legacyActive) localStorage.setItem(activeKey(userId), legacyActive);
+      localStorage.setItem(LEGACY_OWNER_KEY, userId);
       return legacyTrips;
     }
+    localStorage.setItem(LEGACY_OWNER_KEY, userId);
   }
   return readTrips(key);
 }
@@ -135,7 +144,7 @@ function App() {
     return session ? localStorage.getItem(activeKey(session.id)) : null;
   });
   const [authOpen, setAuthOpen] = useState(false);
-  const [authDraft, setAuthDraft] = useState({ name: '', password: '' });
+  const [profileName, setProfileName] = useState('');
   const [pendingCreate, setPendingCreate] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [draft, setDraft] = useState({ name: '', date: '', kind: 'day', days: 2 });
@@ -161,20 +170,20 @@ function App() {
   function closeAuth() {
     setAuthOpen(false);
     setPendingCreate(false);
-    setAuthDraft({ name: '', password: '' });
+    setProfileName('');
   }
 
   function signIn(event) {
     event.preventDefault();
-    const name = authDraft.name.trim();
-    if (!name || !authDraft.password) return;
+    const name = profileName.toWellFormed().trim();
+    if (!name) return;
     const session = { id: normalizeUserId(name), name };
     const nextTrips = readUserTrips(session.id);
     setTrips(nextTrips);
     setActiveId(localStorage.getItem(activeKey(session.id)));
     setUser(session);
     localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-    setAuthDraft({ name: '', password: '' });
+    setProfileName('');
     setAuthOpen(false);
     if (pendingCreate) setDialogOpen(true);
     setPendingCreate(false);
@@ -189,16 +198,7 @@ function App() {
     setCustomItem('');
   }
 
-  function importLegacyTrips() {
-    if (!user || trips.length) return;
-    const legacyTrips = readTrips(LEGACY_TRIPS_KEY);
-    if (!legacyTrips.length) return;
-    setTrips(legacyTrips);
-    setActiveId(localStorage.getItem(LEGACY_ACTIVE_KEY) || legacyTrips[0].id);
-  }
-
   const activeTrip = user ? trips.find((trip) => trip.id === activeId) || trips[0] || null : null;
-  const canImportLegacy = !!user && trips.length === 0 && readTrips(LEGACY_TRIPS_KEY).length > 0;
   const packed = activeTrip?.items.filter((item) => item.packed).length || 0;
   const total = activeTrip?.items.length || 0;
   const remaining = total - packed;
@@ -267,7 +267,7 @@ function App() {
               <h1>В поход —<br /><em>без забытых вещей.</em></h1>
               <p>Соберите рюкзак по простому чеклисту и оставьте переживания дома. Всё важное — перед глазами.</p>
               <Button className="hero-button" variant="contained" color="secondary" endIcon={<ArrowForwardRoundedIcon />} onClick={startCreate}>{trips.length ? 'Создать ещё поход' : 'Собрать первый поход'}</Button>
-              <div className="hero-note"><CheckRoundedIcon fontSize="small" /> Демо-вход без сервера</div>
+              <div className="hero-note"><CheckRoundedIcon fontSize="small" /> Походы хранятся в этом браузере</div>
             </div>
             <div className="hero-preview" aria-hidden="true">
               <div className="preview-top"><span className="preview-emoji">🥾</span><span className="preview-title">Всё под контролем</span><span className="preview-sparkle">✦</span></div>
@@ -289,9 +289,8 @@ function App() {
           {!activeTrip ? <div className="empty-card">
             <div className="empty-icon">{user ? <BackpackRoundedIcon /> : <LoginRoundedIcon />}</div>
             <h3>{user ? 'Первый маршрут начинается с рюкзака' : 'Войдите, чтобы собрать рюкзак'}</h3>
-            <p>{user ? 'Создайте поход — мы предложим базовый список вещей. Вы сможете дополнить его и отметить уже собранное.' : 'Демонстрационный вход сохранит ваши походы в этом браузере под выбранным именем.'}</p>
+            <p>{user ? 'Создайте поход — мы предложим базовый список вещей. Вы сможете дополнить его и отметить уже собранное.' : 'Выберите имя профиля. Его походы будут доступны в этом браузере.'}</p>
             <Button variant="contained" color="secondary" endIcon={<ArrowForwardRoundedIcon />} onClick={user ? startCreate : () => setAuthOpen(true)}>{user ? 'Создать поход' : 'Войти'}</Button>
-            {canImportLegacy && <div className="legacy-import"><Button onClick={importLegacyTrips}>Импортировать прежние походы</Button></div>}
           </div> : <div className="workspace-grid">
             <aside className="trip-sidebar">
               <div className="sidebar-label">ПОХОДЫ <span>{trips.length}</span></div>
@@ -332,21 +331,18 @@ function App() {
       <form onSubmit={signIn}>
         <DialogTitle id="auth-title" className="dialog-title">
           <span className="dialog-icon"><LoginRoundedIcon /></span>
-          Демо-вход
-          <span className="dialog-subtitle">Введите имя, чтобы открыть свои списки.</span>
+          Локальный профиль
+          <span className="dialog-subtitle">Введите имя профиля, чтобы открыть его списки.</span>
         </DialogTitle>
         <DialogContent className="dialog-content">
-          <TextField fullWidth autoFocus label="Имя пользователя" value={authDraft.name}
-            onChange={(event) => setAuthDraft((current) => ({ ...current, name: event.target.value }))}
-            inputProps={{ maxLength: 80, autoComplete: 'username' }} />
-          <TextField fullWidth label="Пароль" type="password" value={authDraft.password}
-            onChange={(event) => setAuthDraft((current) => ({ ...current, password: event.target.value }))}
-            inputProps={{ autoComplete: 'off' }} />
-          <div className="dialog-hint">Это учебный прототип: пароль может быть любым, не проверяется и не сохраняется. Человек с тем же именем на этом устройстве увидит те же походы.</div>
+          <TextField fullWidth autoFocus label="Имя профиля" value={profileName}
+            onChange={(event) => setProfileName(event.target.value)}
+            inputProps={{ maxLength: 80, autoComplete: 'off' }} />
+          <div className="dialog-hint">Любой, кто введёт то же имя в этом браузере, увидит эти походы. Используйте вымышленное имя и тестовые данные.</div>
         </DialogContent>
         <DialogActions className="dialog-actions">
           <Button onClick={closeAuth}>Отмена</Button>
-          <Button type="submit" variant="contained" color="secondary" disabled={!authDraft.name.trim() || !authDraft.password} endIcon={<ArrowForwardRoundedIcon />}>Войти</Button>
+          <Button type="submit" variant="contained" color="secondary" disabled={!profileName.trim()} endIcon={<ArrowForwardRoundedIcon />}>Открыть профиль</Button>
         </DialogActions>
       </form>
     </Dialog>
