@@ -26,6 +26,19 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - name: Пересобрать lock-файл из npm
+        run: |
+          scratch="$(mktemp -d)"
+          cp package.json "$scratch/"
+          npm install --prefix "$scratch" --package-lock-only --ignore-scripts --no-audit --no-fund
+          cp "$scratch/package-lock.json" package-lock.json
+          echo BEGIN_GENERATED_LOCK
+          cat package-lock.json
+          echo END_GENERATED_LOCK
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-lock
+          path: package-lock.json
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
       - run: npx --no-install playwright-core install --with-deps chromium
