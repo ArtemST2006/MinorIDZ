@@ -49,7 +49,14 @@ async function openPage(t, options) {
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  t.after(() => assert.deepEqual(errors, [], 'Ошибки JavaScript'));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  page.on('requestfailed', (request) => errors.push(`${request.url()} ${request.failure().errorText}`));
+  t.after(() => {
+    if (errors.length) t.diagnostic(errors.join('\n'));
+    assert.deepEqual(errors, [], 'Ошибки загрузки и выполнения приложения');
+  });
   return page;
 }
 
